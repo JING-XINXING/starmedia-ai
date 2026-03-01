@@ -1,0 +1,189 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// 用户表
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  nickname     String?
+  role         Role      @default(USER)
+  apiKeys      ApiKey[]
+  projects     Project[]
+  assets       Asset[]
+  tasks            Task[]
+  platformAccounts PlatformAccount[]
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+// API Key表
+model ApiKey {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider  String   // minimax, qwen, elevenlabs等
+  keyValue  String   @map("key_value") // 加密存储
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("api_keys")
+}
+
+// 项目表 (内容创作项目)
+model Project {
+  id          String     @id @default(uuid())
+  userId      String     @map("user_id")
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  type        ProjectType
+  status      ProjectStatus @default(DRAFT)
+  content     String?    // JSON字符串存储内容
+  outline     String?    // 大纲
+  description String?    // 描述
+  tags        String?    // 标签，逗号分隔
+  assets      Asset[]
+  publications Publication[]
+  tasks       Task[]
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  @@map("projects")
+}
+
+enum ProjectType {
+  ARTICLE
+  VIDEO
+  SCRIPT
+}
+
+enum ProjectStatus {
+  DRAFT
+  GENERATING
+  COMPLETED
+  PUBLISHED
+}
+
+// 素材表
+model Asset {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId  String?   @map("project_id")
+  project    Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  type       AssetType
+  name       String
+  url        String
+  size       Int?      // 文件大小
+  mimeType   String?   @map("mime_type")
+  metadata   String?   // JSON字符串
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@map("assets")
+}
+
+enum AssetType {
+  IMAGE
+  VIDEO
+  AUDIO
+  TEXT
+}
+
+// 发布记录表
+model Publication {
+  id          String           @id @default(uuid())
+  projectId   String           @map("project_id")
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  platform    Platform
+  status      PublicationStatus @default(PENDING)
+  platformId  String?          @map("platform_id") // 平台返回的ID
+  platformUrl String?          @map("platform_url") // 发布后的URL
+  error       String?          // 错误信息
+  publishedAt DateTime?        @map("published_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  @@map("publications")
+}
+
+enum Platform {
+  DOUYIN
+  BILIBILI
+  YOUTUBE
+  KUAISHOU
+  ZHIHU
+  XIAOHONGSHU
+  WEIXIN
+  CSDN
+}
+
+enum PublicationStatus {
+  PENDING
+  PUBLISHING
+  SUCCESS
+  FAILED
+}
+
+// 平台账号配置表
+model PlatformAccount {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform    String   // douyin, bilibili, youtube, kuaishou, zhihu, xiaohongshu, weixin, jianshu, csdn
+  accountName String?  @map("account_name") // 用户自定义的账号名称
+  credentials String   // JSON字符串存储凭证（加密存储）
+  isActive    Boolean  @default(true) @map("is_active")
+  expiresAt   DateTime? @map("expires_at") // 令牌过期时间
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, platform]) // 每个用户每个平台只能配置一个账号
+  @@map("platform_accounts")
+}
+
+// 任务表
+model Task {
+  id          String     @id @default(uuid())
+  userId      String    @map("user_id")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId   String?   @map("project_id")
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  type        TaskType
+  status      TaskStatus @default(PENDING)
+  progress    Int        @default(0) // 0-100
+  input       String?    // JSON字符串
+  result      String?    // JSON字符串
+  error       String?
+  startedAt   DateTime?  @map("started_at")
+  completedAt DateTime?  @map("completed_at")
+  createdAt   DateTime   @default(now()) @map("created_at")
+
+  @@map("tasks")
+}
+
+enum TaskType {
+  GENERATE
+  PUBLISH
+  RENDER
+}
+
+enum TaskStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
