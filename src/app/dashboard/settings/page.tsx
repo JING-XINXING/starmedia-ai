@@ -16,14 +16,19 @@ interface ApiKey {
   createdAt: string
 }
 
+interface PlatformAccount {
+  id: string
+  accountName: string | null
+  isActive: boolean
+  expiresAt: string | null
+}
+
 interface PlatformInfo {
   platform: string
   name: string
   icon: string
   configured: boolean
-  accountName: string | null
-  isActive: boolean
-  expiresAt: string | null
+  accounts: PlatformAccount[]
   credentialFields: { key: string; label: string; required: boolean; placeholder: string }[]
 }
 
@@ -41,9 +46,10 @@ export default function Settings() {
   const [newKeyValue, setNewKeyValue] = useState('')
 
   // 平台账号表单
-  const [selectedPlatform, setSelectedPlatform] = useState<string | null>(null)
+  const [selectedPlatform, setSelectedPlatform] = useState<PlatformInfo | null>(null)
   const [platformCredentials, setPlatformCredentials] = useState<Record<string, string>>({})
   const [platformAccountName, setPlatformAccountName] = useState('')
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null)
   const [isSavingPlatform, setIsSavingPlatform] = useState(false)
 
   useEffect(() => {
@@ -140,14 +146,17 @@ export default function Settings() {
   }
 
   const handleSelectPlatform = (platform: PlatformInfo) => {
-    setSelectedPlatform(platform.platform)
+    setSelectedPlatform(platform)
     setPlatformCredentials({})
-    setPlatformAccountName(platform.accountName || '')
+    setPlatformAccountName('')
+    setEditingAccountId(null)
+  }
 
-    // 如果已配置，加载已有凭证
-    if (platform.configured) {
-      // 需要从服务器获取已保存的凭证（这里简化处理，实际应该从API获取）
-    }
+  const handleEditAccount = (platform: PlatformInfo, account: PlatformAccount) => {
+    setSelectedPlatform(platform)
+    setPlatformCredentials({}) // Ideally fetch from server, but API doesn't return credentials logic yet, leaving blank for user to re-input or update
+    setPlatformAccountName(account.accountName || '')
+    setEditingAccountId(account.id)
   }
 
   const handleSavePlatform = async () => {
@@ -165,7 +174,8 @@ export default function Settings() {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          platform: selectedPlatform,
+          id: editingAccountId,
+          platform: selectedPlatform.platform,
           accountName: platformAccountName || null,
           credentials: platformCredentials,
         }),
@@ -178,6 +188,7 @@ export default function Settings() {
         setSelectedPlatform(null)
         setPlatformCredentials({})
         setPlatformAccountName('')
+        setEditingAccountId(null)
       } else {
         alert(data.message || '保存失败')
       }
@@ -189,11 +200,11 @@ export default function Settings() {
     }
   }
 
-  const handleDeletePlatform = async (platform: string) => {
-    if (!confirm(`确定要删除 ${platform} 的账号配置吗？`)) return
+  const handleDeletePlatform = async (accountId: string) => {
+    if (!confirm('确定要删除这个账号配置吗？')) return
 
     try {
-      const res = await fetch(`/api/platforms?platform=${platform}`, {
+      const res = await fetch(`/api/platforms?id=${accountId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       })
@@ -211,21 +222,22 @@ export default function Settings() {
   }
 
   const getProviderLabel = (provider: string) => {
-    switch (provider) {
-      case 'minimax':
-        return 'MiniMax'
-      case 'qwen':
-        return '通义千问'
-      case 'elevenlabs':
-        return 'ElevenLabs'
-      default:
-        return provider
+    const labels: Record<string, string> = {
+      deepseek: 'DeepSeek',
+      qwen: '通义千问 (Qwen)',
+      kimi: 'Kimi (月之暗面)',
+      zhipu: '智谱 (ZhiPu)',
+      minimax: 'MiniMax',
+      doubao: '豆包 (DouBao)',
+      ollama: 'Ollama (本地)',
+      elevenlabs: 'ElevenLabs',
     }
+    return labels[provider] || provider
   }
 
   const getCurrentPlatformFields = () => {
     if (!selectedPlatform) return []
-    return platforms.find(p => p.platform === selectedPlatform)?.credentialFields || []
+    return selectedPlatform.credentialFields || []
   }
 
   return (
@@ -283,10 +295,19 @@ export default function Settings() {
                       className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm"
                       value={newProvider}
                       onChange={(e) => setNewProvider(e.target.value)}
+                      title="选择AI服务提供商"
                     >
-                      <option value="minimax">MiniMax (内容生成)</option>
-                      <option value="qwen">通义千问 (内容生成)</option>
-                      <option value="elevenlabs">ElevenLabs (AI配音)</option>
+                      <optgroup label="大语言模型 (内容生成)">
+                        <option value="deepseek">🔮 DeepSeek</option>
+                        <option value="qwen">🌐 通义千问 (Qwen)</option>
+                        <option value="kimi">🌙 Kimi (月之暗面)</option>
+                        <option value="zhipu">🧠 智谱 (ZhiPu)</option>
+                        <option value="minimax">✨ MiniMax</option>
+                        <option value="doubao">🫘 豆包 (DouBao)</option>
+                      </optgroup>
+                      <optgroup label="语音服务">
+                        <option value="elevenlabs">🔊 ElevenLabs (AI配音)</option>
+                      </optgroup>
                     </select>
                   </div>
                   <div className="md:col-span-2">
@@ -341,21 +362,42 @@ export default function Settings() {
             </CardContent>
           </Card>
 
-          {/* MiniMax API Key 说明 */}
+          {/* API Key 申请指南 */}
           <Card>
             <CardHeader>
-              <CardTitle>📖 MiniMax API Key 申请指南</CardTitle>
+              <CardTitle>📖 大模型 API Key 申请指南</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2 text-sm text-slate-600">
-              <ol className="list-decimal list-inside space-y-1">
-                <li>访问 <a href="https://platform.minimaxi.com" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">MiniMax 开放平台</a></li>
-                <li>注册/登录账号</li>
-                <li>在控制台创建 API Key</li>
-                <li>复制 Key 并添加到上方表单</li>
-              </ol>
-              <p className="text-slate-500 mt-2">
-                注意：MiniMax API 支持文本生成、语音合成等功能，是本系统的主要 AI 能力来源。
-              </p>
+            <CardContent className="space-y-4 text-sm text-slate-600">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-3 rounded-lg bg-slate-50">
+                  <h4 className="font-medium mb-2">🔮 DeepSeek</h4>
+                  <p>访问 <a href="https://platform.deepseek.com" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">platform.deepseek.com</a> 注册并获取 API Key</p>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50">
+                  <h4 className="font-medium mb-2">🌐 通义千问 (Qwen)</h4>
+                  <p>访问 <a href="https://dashscope.console.aliyun.com" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">阿里云百炼平台</a> 开通 DashScope 服务</p>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50">
+                  <h4 className="font-medium mb-2">🌙 Kimi (月之暗面)</h4>
+                  <p>访问 <a href="https://platform.moonshot.cn" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Moonshot 开放平台</a> 注册并创建 Key</p>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50">
+                  <h4 className="font-medium mb-2">🧠 智谱 (ZhiPu)</h4>
+                  <p>访问 <a href="https://open.bigmodel.cn" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">智谱 AI 开放平台</a> 注册并获取 Key</p>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50">
+                  <h4 className="font-medium mb-2">✨ MiniMax</h4>
+                  <p>访问 <a href="https://platform.minimaxi.com" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">MiniMax 开放平台</a> 注册并创建 Key</p>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50">
+                  <h4 className="font-medium mb-2">🫘 豆包 (DouBao)</h4>
+                  <p>访问 <a href="https://console.volcengine.com/ark" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">火山引擎方舟平台</a> 开通豆包大模型。环境变量可使用 <code className="bg-white px-1 rounded">DOUBAO_API_KEY</code> 或控制台常见的 <code className="bg-white px-1 rounded">ARK_API_KEY</code>（二选一）。</p>
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-blue-50 border border-blue-100">
+                <h4 className="font-medium mb-2">🦙 Ollama (本地部署)</h4>
+                <p>Ollama 在本地运行，一般无需 API Key。默认连接 <code className="bg-white px-1 rounded">http://127.0.0.1:11434/v1</code>（可用环境变量 <code className="bg-white px-1 rounded">OLLAMA_BASE_URL</code> 覆盖，避免 localhost 解析到 IPv6 导致连不上）。请先安装 <a href="https://ollama.ai" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Ollama</a> 并拉取模型。</p>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -371,26 +413,44 @@ export default function Settings() {
             </CardHeader>
             <CardContent>
               {/* 平台列表 */}
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
                 {platforms.map((platform) => (
-                  <div
-                    key={platform.platform}
-                    className={`p-4 border rounded-lg cursor-pointer transition-all ${selectedPlatform === platform.platform
-                        ? 'border-blue-500 bg-blue-50'
-                        : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    onClick={() => handleSelectPlatform(platform)}
-                  >
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="text-2xl">{platform.icon}</span>
-                      <span className="font-medium">{platform.name}</span>
+                  <div key={platform.platform} className="border border-slate-200 rounded-xl overflow-hidden bg-white hover:border-indigo-200 transition-colors shadow-sm">
+                    <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                      <div className="flex items-center gap-3">
+                        <span className="text-2xl">{platform.icon}</span>
+                        <span className="font-medium text-slate-800">{platform.name}</span>
+                      </div>
+                      <Button variant="ghost" size="sm" onClick={() => handleSelectPlatform(platform)} className="h-8 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50">
+                        + 添加账号
+                      </Button>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={platform.configured ? 'success' : 'secondary'}>
-                        {platform.configured ? '已配置' : '未配置'}
-                      </Badge>
-                      {platform.isActive && platform.configured && (
-                        <Badge variant="outline">启用中</Badge>
+
+                    <div className="p-4">
+                      {platform.configured ? (
+                        <div className="space-y-3">
+                          {platform.accounts.map(account => (
+                            <div key={account.id} className="flex justify-between items-center p-3 rounded-lg border border-slate-100 bg-slate-50 hover:bg-white transition-colors cursor-pointer group" onClick={() => handleEditAccount(platform, account)}>
+                              <div>
+                                <div className="font-medium text-sm text-slate-900 mb-1">{account.accountName || '默认账号'}</div>
+                                <div className="flex gap-2">
+                                  <Badge variant={account.isActive ? 'success' : 'secondary'} className="text-[10px] px-1.5 py-0 h-4">
+                                    {account.isActive ? '运行中' : '已停用'}
+                                  </Badge>
+                                </div>
+                              </div>
+                              <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-slate-400 hover:text-red-500 hover:bg-red-50" onClick={(e) => { e.stopPropagation(); handleDeletePlatform(account.id) }}>
+                                  删除
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-center py-6">
+                          <p className="text-sm text-slate-500 mb-3">暂未配置账号</p>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -399,23 +459,28 @@ export default function Settings() {
 
               {/* 凭证填写表单 */}
               {selectedPlatform && (
-                <div className="border-t pt-6">
-                  <h3 className="text-lg font-medium mb-4">
-                    配置 {platforms.find(p => p.platform === selectedPlatform)?.name} 账号
-                  </h3>
-                  <div className="space-y-4">
-                    <div>
-                      <label className="text-sm font-medium mb-2 block">账号名称（可选）</label>
+                <div className="border border-indigo-100 rounded-xl p-6 bg-indigo-50/30">
+                  <div className="flex justify-between items-center mb-6">
+                    <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                      <span className="text-2xl">{selectedPlatform.icon}</span>
+                      {editingAccountId ? `编辑` : `添加`} {selectedPlatform.name} 账号
+                    </h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="md:col-span-2">
+                      <label className="text-sm font-medium mb-2 block text-slate-700">账号标识（如：我的小红书大号）</label>
                       <Input
-                        placeholder="用于标识这个账号"
+                        placeholder="用于在发布时区分多个账号"
                         value={platformAccountName}
                         onChange={(e) => setPlatformAccountName(e.target.value)}
+                        className="bg-white"
                       />
                     </div>
 
                     {getCurrentPlatformFields().map((field) => (
-                      <div key={field.key}>
-                        <label className="text-sm font-medium mb-2 block">
+                      <div key={field.key} className={getCurrentPlatformFields().length === 1 ? 'md:col-span-2' : ''}>
+                        <label className="text-sm font-medium mb-2 block text-slate-700">
                           {field.label}
                           {field.required && <span className="text-red-500"> *</span>}
                         </label>
@@ -426,30 +491,27 @@ export default function Settings() {
                             ...platformCredentials,
                             [field.key]: e.target.value,
                           })}
+                          className="bg-white"
                         />
                       </div>
                     ))}
+                  </div>
 
-                    <div className="flex gap-4 pt-4">
-                      <Button
-                        onClick={handleSavePlatform}
-                        disabled={isSavingPlatform}
-                      >
-                        {isSavingPlatform ? '保存中...' : '保存配置'}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => handleDeletePlatform(selectedPlatform)}
-                      >
-                        删除配置
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        onClick={() => setSelectedPlatform(null)}
-                      >
-                        取消
-                      </Button>
-                    </div>
+                  <div className="flex gap-4 pt-6 mt-6 border-t border-indigo-100/50">
+                    <Button
+                      onClick={handleSavePlatform}
+                      disabled={isSavingPlatform}
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white min-w-[120px]"
+                    >
+                      {isSavingPlatform ? '保存中...' : '保存配置'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => setSelectedPlatform(null)}
+                      className="border-slate-200 text-slate-600 hover:bg-slate-50"
+                    >
+                      取消
+                    </Button>
                   </div>
                 </div>
               )}
@@ -464,11 +526,11 @@ export default function Settings() {
             <CardContent className="space-y-4 text-sm text-slate-600">
               <div>
                 <h4 className="font-medium mb-2">🎵 抖音</h4>
-                <p>需要在 <a href="https://open.douyin.com" target="_blank" className="text-blue-600">抖音开放平台</a> 创建应用并获取 Client Key 和 Client Secret</p>
+                <p>需要在 <a href="https://open.douyin.com" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">抖音开放平台</a> 创建应用并获取 Client Key 和 Client Secret</p>
               </div>
               <div>
                 <h4 className="font-medium mb-2">📺 哔哩哔哩</h4>
-                <p>需要在 <a href="https://open.bilibili.com" target="_blank" className="text-blue-600">B站开放平台</a> 创建应用，或使用浏览器 Cookie 中的 SESSDATA</p>
+                <p>需要在 <a href="https://open.bilibili.com" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">B站开放平台</a> 创建应用，或使用浏览器 Cookie 中的 SESSDATA</p>
               </div>
               <div>
                 <h4 className="font-medium mb-2">📕 小红书</h4>
@@ -476,7 +538,7 @@ export default function Settings() {
               </div>
               <div>
                 <h4 className="font-medium mb-2">💼 微信公众号</h4>
-                <p>需要在 <a href="https://mp.weixin.qq.com" target="_blank" className="text-blue-600">微信公众平台</a> 获取 AppID 和 AppSecret</p>
+                <p>需要在 <a href="https://mp.weixin.qq.com" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">微信公众平台</a> 获取 AppID 和 AppSecret</p>
               </div>
             </CardContent>
           </Card>

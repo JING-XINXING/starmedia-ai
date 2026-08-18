@@ -24,18 +24,19 @@ interface Publication {
   publishedAt?: string
 }
 
-// 平台配置
-const PLATFORMS = [
-  { id: 'douyin', name: '抖音', icon: '🎵' },
-  { id: 'bilibili', name: '哔哩哔哩', icon: '📺' },
-  { id: 'youtube', name: 'YouTube', icon: '▶️' },
-  { id: 'kuaishou', name: '快手', icon: '⚡' },
-  { id: 'zhihu', name: '知乎', icon: '💬' },
-  { id: 'xiaohongshu', name: '小红书', icon: '📕' },
-  { id: 'weixin', name: '微信公众号', icon: '💼' },
-  { id: 'jianshu', name: '简书', icon: '📝' },
-  { id: 'csdn', name: 'CSDN', icon: '💻' },
-]
+interface PlatformAccount {
+  id: string
+  accountName: string | null
+  isActive: boolean
+}
+
+interface Platform {
+  platform: string
+  name: string
+  icon: string
+  configured: boolean
+  accounts: PlatformAccount[]
+}
 
 export default function PublishPage() {
   const router = useRouter()
@@ -43,6 +44,7 @@ export default function PublishPage() {
 
   const [projects, setProjects] = useState<Project[]>([])
   const [publications, setPublications] = useState<Publication[]>([])
+  const [platforms, setPlatforms] = useState<Platform[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [isPublishing, setIsPublishing] = useState(false)
 
@@ -63,19 +65,24 @@ export default function PublishPage() {
   const fetchData = async () => {
     setIsLoading(true)
     try {
-      const [projectsRes, publicationsRes] = await Promise.all([
+      const [projectsRes, publicationsRes, platformsRes] = await Promise.all([
         fetch('/api/projects', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/publish', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/platforms', { headers: { Authorization: `Bearer ${token}` } }),
       ])
 
       const projectsData = await projectsRes.json()
       const publicationsData = await publicationsRes.json()
+      const platformsData = await platformsRes.json()
 
       if (projectsData.success) {
         setProjects(projectsData.data || [])
       }
       if (publicationsData.success) {
         setPublications(publicationsData.data || [])
+      }
+      if (platformsData.success) {
+        setPlatforms(platformsData.data || [])
       }
     } catch (error) {
       console.error('Failed to fetch data:', error)
@@ -90,11 +97,11 @@ export default function PublishPage() {
     setPublishContent(project.content || '')
   }
 
-  const togglePlatform = (platformId: string) => {
+  const togglePlatform = (accountId: string) => {
     setSelectedPlatforms(prev =>
-      prev.includes(platformId)
-        ? prev.filter(p => p !== platformId)
-        : [...prev, platformId]
+      prev.includes(accountId)
+        ? prev.filter(p => p !== accountId)
+        : [...prev, accountId]
     )
   }
 
@@ -151,8 +158,8 @@ export default function PublishPage() {
     }
   }
 
-  const getPlatformIcon = (platform: string) => {
-    return PLATFORMS.find(p => p.id === platform)?.icon || '📁'
+  const getPlatformIcon = (platformId: string) => {
+    return platforms.find(p => p.platform === platformId)?.icon || '📁'
   }
 
   if (isLoading) {
@@ -188,8 +195,8 @@ export default function PublishPage() {
                     key={project.id}
                     onClick={() => handleProjectSelect(project)}
                     className={`p-3 rounded-lg border cursor-pointer transition-colors ${selectedProject?.id === project.id
-                        ? 'border-blue-500 bg-blue-50'
-                        : 'border-slate-200 hover:border-slate-300'
+                      ? 'border-blue-500 bg-blue-50'
+                      : 'border-slate-200 hover:border-slate-300'
                       }`}
                   >
                     <p className="font-medium">{project.title}</p>
@@ -207,21 +214,35 @@ export default function PublishPage() {
             <CardTitle>2. 选择发布平台</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-3 gap-2">
-              {PLATFORMS.map((platform) => (
-                <button
-                  key={platform.id}
-                  onClick={() => togglePlatform(platform.id)}
-                  className={`p-3 rounded-lg border text-center transition-colors ${selectedPlatforms.includes(platform.id)
-                      ? 'border-blue-500 bg-blue-50'
-                      : 'border-slate-200 hover:border-slate-300'
-                    }`}
-                >
-                  <span className="text-2xl block mb-1">{platform.icon}</span>
-                  <span className="text-xs">{platform.name}</span>
-                </button>
-              ))}
-            </div>
+            {platforms.filter(p => p.configured && p.accounts.length > 0).length === 0 ? (
+              <p className="text-slate-500 text-sm">暂未配置发布平台账号，请前往设置中心添加。</p>
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                {platforms.filter(p => p.configured).map((platform) => (
+                  platform.accounts.map((account) => (
+                    <button
+                      key={account.id}
+                      onClick={() => togglePlatform(account.id)}
+                      className={`p-3 rounded-lg border text-left transition-colors flex flex-col gap-1 relative overflow-hidden ${selectedPlatforms.includes(account.id)
+                        ? 'border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500'
+                        : 'border-slate-200 hover:border-indigo-300'
+                        }`}
+                    >
+                      {selectedPlatforms.includes(account.id) && (
+                        <div className="absolute top-0 right-0 bg-indigo-500 text-white text-[10px] px-2 py-0.5 rounded-bl-lg font-medium">已选</div>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <span className="text-xl">{platform.icon}</span>
+                        <span className="text-sm font-medium text-slate-800">{platform.name}</span>
+                      </div>
+                      <span className="text-xs text-slate-500 truncate w-full" title={account.accountName || '默认账号'}>
+                        {account.accountName || '默认账号'}
+                      </span>
+                    </button>
+                  ))
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
 

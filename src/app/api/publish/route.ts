@@ -32,31 +32,40 @@ export async function POST(request: NextRequest) {
       return errorResponse('Project not found', 404)
     }
 
-    // 获取用户的平台凭证
-    const apiKeys = await prisma.apiKey.findMany({
-      where: { userId: decoded.userId, isActive: true },
+    // 获取用户选择的平台账号
+    const accountsToPublish = await prisma.platformAccount.findMany({
+      where: {
+        id: { in: platforms },
+        userId: decoded.userId,
+        isActive: true
+      },
     })
 
-    // 构建平台凭证
-    const platformCredentials: Record<string, string> = {}
-    for (const key of apiKeys) {
-      if (key.provider.startsWith('platform_')) {
-        const platform = key.provider.replace('platform_', '')
-        platformCredentials[`${platform}_access_token`] = key.keyValue
-      }
+    if (accountsToPublish.length === 0) {
+      return errorResponse('No active platform accounts found for the selected IDs', 400)
     }
 
-    // 发布到各个平台
+    // 发布到各个平台账号
     const results = []
-    for (const platform of platforms) {
-      const config = PLATFORM_CONFIG[platform as Platform]
+    for (const account of accountsToPublish) {
+      const platformKey = account.platform as Platform
+      const config = PLATFORM_CONFIG[platformKey]
       if (!config) {
-        results.push({ platform, success: false, error: 'Unknown platform' })
+        results.push({ platform: account.platform, accountName: account.accountName, success: false, error: 'Unknown platform' })
+        continue
+      }
+
+      // 解析凭证
+      let platformCredentials = {}
+      try {
+        platformCredentials = JSON.parse(account.credentials)
+      } catch (e) {
+        results.push({ platform: account.platform, accountName: account.accountName, success: false, error: 'Invalid credentials format' })
         continue
       }
 
       const result = await publishToPlatform({
-        platform: platform as Platform,
+        platform: platformKey,
         title,
         content,
         coverImage,
@@ -68,7 +77,7 @@ export async function POST(request: NextRequest) {
       await prisma.publication.create({
         data: {
           projectId,
-          platform: platform.toUpperCase() as any,
+          platform: platformKey.toUpperCase() as any,
           status: result.success ? 'SUCCESS' : 'FAILED',
           platformId: result.platformId,
           platformUrl: result.platformUrl,
@@ -78,8 +87,9 @@ export async function POST(request: NextRequest) {
       })
 
       results.push({
-        platform,
+        platform: platformKey,
         platformName: config.name,
+        accountName: account.accountName,
         ...result,
       })
     }
@@ -122,7 +132,7 @@ export async function GET(request: NextRequest) {
     const projectId = searchParams.get('projectId')
 
     const where: any = {}
-    
+
     if (projectId) {
       // 获取特定项目的发布记录
       const project = await prisma.project.findFirst({

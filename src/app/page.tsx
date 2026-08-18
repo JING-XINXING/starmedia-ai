@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/stores/authStore'
+import { triggerModelCatalogSyncIfNeeded } from '@/lib/modelCatalogSync'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -41,6 +42,8 @@ export default function Home() {
       }
 
       setAuth(data.data.user, data.data.token)
+      // 每日首次登录：拉取各厂商最新模型列表（与 dashboard layout 共用 localStorage 去重）
+      await triggerModelCatalogSyncIfNeeded(data.data.token)
       router.push('/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong')

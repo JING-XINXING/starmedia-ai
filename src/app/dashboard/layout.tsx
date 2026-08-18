@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuthStore } from '@/stores/authStore'
+import { triggerModelCatalogSyncIfNeeded, clearModelCatalogSyncDay } from '@/lib/modelCatalogSync'
 import { cn } from '@/lib/utils'
 import {
     LayoutDashboard,
@@ -18,10 +19,12 @@ import {
     Bell,
     Search,
     Zap,
+    PenTool,
 } from 'lucide-react'
 
 const navigation = [
     { name: '概览', href: '/dashboard', icon: LayoutDashboard },
+    { name: '文章创作', href: '/dashboard/write', icon: PenTool },
     { name: '我的项目', href: '/dashboard/projects', icon: FolderOpen },
     { name: '视频工作流', href: '/dashboard/video', icon: Sparkles },
     { name: '素材中心', href: '/dashboard/assets', icon: Film },
@@ -31,7 +34,7 @@ const navigation = [
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname()
     const router = useRouter()
-    const { logout, user, isAuthenticated } = useAuthStore()
+    const { logout, user, isAuthenticated, token } = useAuthStore()
     const [sidebarOpen, setSidebarOpen] = useState(false)
     const [isClient, setIsClient] = useState(false)
 
@@ -42,9 +45,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         }
     }, [isAuthenticated, router])
 
+    // 每日首次进入控制台：在已登录时同步模型列表（与登录页成功后的同步二选一由 localStorage 去重）
+    useEffect(() => {
+        if (!isAuthenticated || !token) return
+        void triggerModelCatalogSyncIfNeeded(token)
+    }, [isAuthenticated, token])
+
     if (!isClient) return null
 
     const handleLogout = () => {
+        clearModelCatalogSyncDay()
         logout()
         router.push('/')
     }

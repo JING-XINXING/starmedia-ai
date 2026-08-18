@@ -66,15 +66,18 @@ export async function GET(request: NextRequest) {
 
     // 返回平台配置信息和账号列表
     const platforms = Object.entries(PLATFORM_CREDENTIALS_SCHEMA).map(([platform, fields]) => {
-      const account = platformAccounts.find(p => p.platform === platform)
+      const accounts = platformAccounts.filter(p => p.platform === platform)
       return {
         platform,
         name: getPlatformName(platform),
         icon: getPlatformIcon(platform),
-        configured: !!account,
-        accountName: account?.accountName || null,
-        isActive: account?.isActive || false,
-        expiresAt: account?.expiresAt || null,
+        configured: accounts.length > 0,
+        accounts: accounts.map(account => ({
+          id: account.id,
+          accountName: account.accountName || null,
+          isActive: account.isActive,
+          expiresAt: account.expiresAt || null,
+        })),
         credentialFields: fields,
       }
     })
@@ -99,7 +102,7 @@ export async function POST(request: NextRequest) {
       return unauthorizedResponse()
     }
 
-    const { platform, accountName, credentials, isActive } = await request.json()
+    const { id, platform, accountName, credentials, isActive } = await request.json()
 
     if (!platform || !credentials) {
       return errorResponse('平台和凭证不能为空', 400)
@@ -114,7 +117,7 @@ export async function POST(request: NextRequest) {
     const requiredFields = PLATFORM_CREDENTIALS_SCHEMA[platform]
       .filter(f => f.required)
       .map(f => f.key)
-    
+
     for (const field of requiredFields) {
       if (!credentials[field]) {
         return errorResponse(`缺少必填字段: ${field}`, 400)
@@ -124,27 +127,30 @@ export async function POST(request: NextRequest) {
     // 存储凭证（实际应该加密）
     const credentialsJson = JSON.stringify(credentials)
 
-    //  Upsert - 如果已存在则更新，否则创建
-    const platformAccount = await prisma.platformAccount.upsert({
-      where: {
-        userId_platform: {
+    let platformAccount;
+
+    if (id) {
+      // 更新现有账号
+      platformAccount = await prisma.platformAccount.update({
+        where: { id, userId: decoded.userId },
+        data: {
+          accountName: accountName || null,
+          credentials: credentialsJson,
+          isActive: isActive !== undefined ? isActive : true,
+        },
+      })
+    } else {
+      // 创建新账号
+      platformAccount = await prisma.platformAccount.create({
+        data: {
           userId: decoded.userId,
           platform,
+          accountName: accountName || null,
+          credentials: credentialsJson,
+          isActive: isActive !== undefined ? isActive : true,
         },
-      },
-      update: {
-        accountName: accountName || null,
-        credentials: credentialsJson,
-        isActive: isActive !== undefined ? isActive : true,
-      },
-      create: {
-        userId: decoded.userId,
-        platform,
-        accountName: accountName || null,
-        credentials: credentialsJson,
-        isActive: isActive !== undefined ? isActive : true,
-      },
-    })
+      })
+    }
 
     return successResponse({
       id: platformAccount.id,
@@ -172,16 +178,16 @@ export async function DELETE(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url)
-    const platform = searchParams.get('platform')
+    const id = searchParams.get('id')
 
-    if (!platform) {
-      return errorResponse('平台不能为空', 400)
+    if (!id) {
+      return errorResponse('账号ID不能为空', 400)
     }
 
     await prisma.platformAccount.deleteMany({
       where: {
         userId: decoded.userId,
-        platform,
+        id,
       },
     })
 

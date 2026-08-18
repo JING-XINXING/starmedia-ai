@@ -151,7 +151,7 @@ model PlatformAccount {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  @@unique([userId, platform]) // 每个用户每个平台只能配置一个账号
+  // @@unique([userId, platform]) 
   @@map("platform_accounts")
 }
 
@@ -186,4 +186,14 @@ enum TaskStatus {
   PROCESSING
   COMPLETED
   FAILED
+}
+
+// 全局缓存：各 LLM 厂商模型列表（由定时同步任务写入，GET /api/article/providers 优先读此表）
+model LlmModelCatalog {
+  id        String   @id @default("default")
+  payload   String   // JSON: ProviderPayload[]
+  syncDay   String   @map("sync_day") // 本地日历日 YYYY-MM-DD，用于服务端启动时判断是否需要刷新
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("llm_model_catalog")
 }

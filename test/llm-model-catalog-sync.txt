@@ -1,0 +1,7 @@
+LLM 模型目录自动同步 — 手动验证要点
+========================================
+1. 数据库：执行 npx prisma db push 后存在表 llm_model_catalog。
+2. 每日首次「拉模型列表」：首次请求 GET /api/article/providers 时触发一次环境变量同步（不再使用 instrumentation，避免 Webpack 打包 better-sqlite3）。
+3. 每日首次登录：登录成功后 localStorage 键 llm_catalog_sync_day 为当日 YYYY-MM-DD。
+4. 文章创作页：打开 /dashboard/write，模型下拉在同步完成后应更新（或触发 llm-catalog-synced 后刷新）。
+5. 手动接口：POST /api/article/models/sync，Header: Authorization Bearer <token>，应返回 providers 与 syncDay。
